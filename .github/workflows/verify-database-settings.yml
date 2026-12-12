@@ -1,0 +1,67 @@
+name: Verify PostgreSQL database settings
+on:
+  push:
+    branches: [ci/verify-postgres-database-settings]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ae54782f3d601739f96ca805d77b0bcf41f5fe54
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v7
+      - name: Install the project and its test tools
+        run: |
+          uv pip install --system -e . -r requirements_dev.txt pre-commit tox-uv
+      - name: Check parser behavior before and after
+        run: |
+          git archive HEAD^ src | tar -x -C "$RUNNER_TEMP"
+          for source in "$RUNNER_TEMP/src" "$PWD/src"; do
+            PYTHONPATH="$source" python - <<'PY'
+          from pathlib import Path
+          import os
+          import sqlfluff
+          from sqlfluff.core import Linter
+
+          source = Path(os.environ["PYTHONPATH"])
+          assert Path(sqlfluff.__file__).is_relative_to(source)
+          original = source.parent != Path.cwd()
+          parser = Linter(dialect="postgres")
+          for sql in (
+              "ALTER DATABASE test SET search_path TO test1,test2;",
+              'ALTER DATABASE db SET search_path = "$user", public, pg_catalog;',
+              "ALTER DATABASE db SET default_transaction_read_only = ON;",
+          ):
+              result = parser.parse_string(sql)
+              errors = [v.rule_code() for v in result.violations]
+              statements = [s.segments[0].type for s in result.tree.get_children("statement")]
+              print("Original" if original else "Patched", sql, errors, statements)
+              if original and "search_path" in sql:
+                  assert errors == ["PRS"]
+              elif original:
+                  assert statements == ["alter_database_statement", "set_statement"]
+              else:
+                  assert not errors
+                  assert statements == ["alter_database_statement"]
+          PY
+          done
+      - name: Check every pre-commit hook
+        run: pre-commit run --all-files --show-diff-on-failure
+      - name: Regenerate and compare all dialect fixtures
+        if: always() && !cancelled()
+        run: |
+          python -c "import multiprocessing, sys; sys.path.insert(0, 'test'); import generate_parse_fixture_yml as fixtures; multiprocessing.cpu_count = lambda: 2; fixtures.main()"
+          git diff --exit-code -- test/fixtures
+      - name: Run the full SQLFluff Python suite with two workers
+        if: always() && !cancelled()
+        run: tox -e py312 -- -n 2 test --verbosity=0 --tb=short
