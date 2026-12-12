@@ -1,0 +1,35 @@
+name: Verify PostgreSQL settings with SQLFluff's Rust extension
+on:
+  push:
+    branches: [ci/verify-postgres-rust-extension]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    env:
+      CARGO_BUILD_JOBS: 2
+      RAYON_NUM_THREADS: 2
+      UV_CONCURRENT_BUILDS: 2
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ae54782f3d601739f96ca805d77b0bcf41f5fe54
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v7
+      - name: Generate the Rust dialects from the patched Python grammar
+        run: |
+          uv pip install --system -e . maturin tox tox-uv
+          python utils/rustify.py build
+      - name: Build the Rust extension
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal --no-self-update
+          RUSTUP_TOOLCHAIN=1.96.0 maturin build --release --out dist --interpreter python3.12 --manifest-path sqlfluffrs/Cargo.toml
+      - name: Run the Python and Rust parser tests
+        run: tox -e py312-rust -- -n 2 test --verbosity=0 --tb=short
