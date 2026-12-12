@@ -31,6 +31,9 @@ ALTER DATABASE db SET parameter1 = DEFAULT;
 ALTER DATABASE db SET parameter1 FROM CURRENT;
 ALTER DATABASE db SET search_path TO my_schema;
 ALTER DATABASE db SET search_path TO "my_schema";
+ALTER DATABASE db SET search_path TO my_schema, public;
+ALTER DATABASE db SET search_path = "$user", public, pg_catalog;
+ALTER DATABASE db SET default_transaction_read_only = ON;
 
 ALTER USER some_user SET default_transaction_read_only = ON;
 

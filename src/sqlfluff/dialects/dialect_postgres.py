@@ -4529,9 +4529,12 @@ class AlterDatabaseStatementSegment(BaseSegment):
                         OneOf("TO", Ref("EqualsSegment")),
                         OneOf(
                             "DEFAULT",
-                            Ref("LiteralGrammar"),
-                            Ref("NakedIdentifierSegment"),
-                            Ref("QuotedIdentifierSegment"),
+                            Delimited(
+                                Ref("LiteralGrammar"),
+                                Ref("NakedIdentifierSegment"),
+                                Ref("QuotedIdentifierSegment"),
+                                Ref("OnKeywordAsIdentifierSegment"),
+                            ),
                         ),
                     ),
                     Sequence("FROM", "CURRENT"),
